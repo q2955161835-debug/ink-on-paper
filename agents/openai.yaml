@@ -1,0 +1,4 @@
+interface:
+  display_name: "纸上行书 · Ink on Paper"
+  short_description: "将中英文排成可打印的仿手写文稿，自选字迹、凌乱程度、纸张与打印质感"
+  default_prompt: "用 $ink-on-paper 把这段文字排成一页 A4 横线纸，行书自然一点，黑色墨水，适合打印。"
