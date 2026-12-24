@@ -1,5 +1,7 @@
 # Ink on Paper · 纸上行书
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-28785c.svg)](LICENSE)
+
 把一段中文或中英混排的文字排成可打印的手写风格 PDF。可以交给支持 `SKILL.md` 的 AI 助手调用，也可以直接用 Python 运行。排版在本地完成，无需模型密钥。
 
 > 用自然行书把这段文字写在一张 A4 横线纸上。黑色墨水，凌乱度 55，清晰打印。保留所有数字和单位，再给我一张预览图。
@@ -53,3 +55,9 @@ python -m unittest discover -s tests -v
 ```
 
 无法联网或上游文件更新导致校验失败时，使用自己的可嵌入 TrueType 字体并传入 `--offline --font my.ttf --fallback extra.ttf --no-fallback`。可重复指定补字字体。默认优先使用选定字迹，遇到缺字时自动尝试文楷，仍缺字则报告对应字符和码位。
+
+## 开源许可
+
+本项目的原创代码、技能指令、文档、测试和示例采用 [MIT 许可证](LICENSE)。你可以自由使用、修改、分发、商用或集成到闭源产品中。分发本项目的副本或实质性部分时，请保留原版权声明和许可声明。
+
+四款预设字体均采用 SIL 开放字体许可证 1.1，详见 [志莽行书](https://github.com/google/fonts/blob/main/ofl/zhimangxing/OFL.txt)、[龙藏](https://github.com/google/fonts/blob/main/ofl/longcang/OFL.txt)、[刘建毛草](https://github.com/google/fonts/blob/main/ofl/liujianmaocao/OFL.txt) 和 [霞鹜文楷](https://github.com/lxgw/LxgwWenKai/blob/main/OFL.txt) 的授权文件。第三方依赖和自备字体各自遵循其原有许可。
