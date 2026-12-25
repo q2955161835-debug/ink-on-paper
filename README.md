@@ -10,6 +10,8 @@
 
 上图截自逐笔模式生成的 A5 文稿。[查看原始文字](examples/jiangxue.txt) · [查看字体和打印质感对照](examples/specimen.jpg)
 
+**想看长文效果？** [翻阅两页草写随笔](#草写随笔那辆自行车还要不要了) · [比较五种写法](examples/bicycle-samples.jpg)
+
 ## 快速开始
 
 准备 Python 3.10 或更新版本，在项目目录运行以下命令。建议使用虚拟环境。
@@ -22,6 +24,33 @@ python scripts/handwrite.py examples/note.txt -o note.pdf --one-page --preview p
 打开 `note.pdf` 或 `preview/note-001.png`。换成自己的 UTF-8 文本即可。输入保留硬换行，长段落会自动折行。用 `-` 代替输入文件名可以从标准输入读取。
 
 在兼容的 AI 客户端中，将本项目放入技能目录下的 `ink-on-paper/`，确保 [SKILL.md](SKILL.md)、`agents/`、`scripts/` 和 `requirements.txt` 在同一层。也可以让能运行 Python 的助手直接阅读 [SKILL.md](SKILL.md) 并运行脚本。
+
+## 草写随笔《那辆自行车还要不要了》
+
+> 我说要啊，怎么会不要。他在那头停了一下，说，那你倒是来骑呀。
+
+这篇校园随笔用了两页 A4 横线纸。把凌乱度调到 96，收紧字距，再用 68 的连笔和 48 的飞白模拟赶着写时的笔迹。点击图片可放大看笔画细节。
+
+| 第一页 | 第二页 |
+| :---: | :---: |
+| [![第一页，修车师傅打来的电话](examples/bicycle-1.jpg)](examples/bicycle-1.jpg) | [![第二页，西门外的修车摊](examples/bicycle-2.jpg)](examples/bicycle-2.jpg) |
+
+[随笔全文](examples/bicycle.txt) · [生成脚本](examples/bicycle.py) · [同一句话的五种写法](examples/bicycle-samples.jpg)
+
+安装依赖后，在仓库根目录运行以下命令。
+
+```sh
+python scripts/handwrite.py --prefetch --strokes
+python examples/bicycle.py --all --offline
+```
+
+在 `preview/` 下打开 `bicycle.pdf` 查看可检索的矢量稿，`bicycle-copy.pdf` 查看 300 dpi 灰度复印稿。两份稿件共用随机种子 927，断行和运笔相同。去掉 `--all` 则只生成矢量稿和逐页预览。
+
+`bicycle-samples.pdf` 把文中同一句话分别排成草写、楷书、字体轮廓、旧版行书和本地轨迹五行，展示横线、方格、点阵、白纸及不同打印质感。本地轨迹的「一」用脚本内的示例坐标绘制。要把同样的草写设置用到自己的文章上，替换下面的输入文件名即可。
+
+```sh
+python scripts/handwrite.py examples/bicycle.txt -o essay.pdf --strokes --style cursive --mess 96 --variation 91 --pressure 89 --join 68 --dry 48 --weight 0.18 --ink black --page A4 --paper ruled --size 18.7 --leading 1.38 --spacing 0.94 --margin 16 --seed 927
+```
 
 ## 逐笔写一首诗
 
