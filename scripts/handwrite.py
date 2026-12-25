@@ -113,7 +113,10 @@ def wrap(text, faces, size, limit, args):
 
     def glyph(ch):
         variation = 0 if square else rng.uniform(-0.15, 0.15) * args.mess / 100
-        return ch, size * args.spacing * width(ch, faces[ch], square) * (1 + variation)
+        advance = width(ch, faces[ch], square)
+        if not square and not args.classic and ch in "“”‘’":
+            advance = max(.42, pdfmetrics.stringWidth(ch, faces[ch], 1) + .12)
+        return ch, size * args.spacing * advance * (1 + variation)
 
     for para in text.split("\n"):
         tokens = []
@@ -123,20 +126,32 @@ def wrap(text, faces, size, limit, args):
                 tokens[-1].extend(chunk)
             else:
                 tokens.append(chunk)
+        # Keep units intact even when rebalancing a short paragraph ending.
         row, used = [], 0
+        previous = None
         for chunk in tokens:
             total = sum(a for _, a in chunk)
             for unit in [chunk] if total <= limit else [[item] for item in chunk]:
                 span = sum(a for _, a in unit)
                 if used + span > limit + 0.0001 and row:
-                    yield row
-                    row, used = [], 0
+                    if previous:
+                        yield [g for group in previous for g in group]
+                    previous, row, used = row, [], 0
                     if unit[0][0] == " ":
                         continue
-                row.extend(unit)
+                row.append(unit)
                 used += span
+        if previous:
+            if row and not square and not args.classic:
+                while len(previous) > 4 and used < 3.2 * size:
+                    width_last = sum(a for _, a in previous[-1])
+                    if used + width_last > limit or previous[-1][0][0].isspace():
+                        break
+                    row.insert(0, previous.pop())
+                    used += width_last
+            yield [g for group in previous for g in group]
         if row or not tokens:
-            yield row
+            yield [g for group in row for g in group]
 
 
 def layout(text, faces, args):
@@ -188,7 +203,39 @@ def stationery(c, params, args):
         c.line(m, y, m + cols * pitch if args.paper == "grid" else w - m, y)
 
 
+def punctuation_center(face, ch):
+    from fontTools.pens.boundsPen import ControlBoundsPen
+    from fontTools.ttLib import TTFont as SourceFont
+
+    source = pdfmetrics.getFont(face).face
+    if not hasattr(source, "ink_centers"):
+        source.ink_centers = {}
+        with SourceFont(source.filename, lazy=True) as font:
+            glyphs = font.getGlyphSet()
+            for mark in "，。、；：！？":
+                gid = source.charToGlyph.get(ord(mark))
+                if gid:
+                    bounds = ControlBoundsPen(glyphs)
+                    glyphs[font.getGlyphName(gid)].draw(bounds)
+                    if bounds.bounds:
+                        x0, _, x1, _ = bounds.bounds
+                        source.ink_centers[mark] = (x0 + x1) / (2 * font["head"].unitsPerEm)
+    return source.ink_centers.get(ch, .25)
+
+
 def vector_doc(params, pages, faces, args):
+    if not (args.variation or args.pressure or args.strokes):
+        return draw_pages(params, pages, faces, args, None)
+    from pen import Pen
+
+    pen = Pen(args, faces)
+    try:
+        return draw_pages(params, pages, faces, args, pen)
+    finally:
+        pen.close()
+
+
+def draw_pages(params, pages, faces, args, pen):
     w, h, m, size, pitch, _ = params
     buf = io.BytesIO()
     c = Canvas(buf, pagesize=(w, h), invariant=1, pageCompression=1)
@@ -204,7 +251,11 @@ def vector_doc(params, pages, faces, args):
             line = h - m - (i + 1) * pitch
             x = m if grid else m + size * (0.2 + t * u(-0.13, 0.13))
             phase, slope = u(0, math.tau), u(-0.075, 0.075)
+            if pen and pen.traces:
+                pen.traces.previous = None
             for j, (ch, step) in enumerate(row):
+                if pen and pen.traces and ch not in pen.traces.data:
+                    pen.traces.previous = None
                 if ch == " ":
                     x += step
                     continue
@@ -223,13 +274,22 @@ def vector_doc(params, pages, faces, args):
                 c.scale(stretch, 1)
                 c.setFillColorRGB(*rgb)
                 c.setStrokeColorRGB(*rgb)
-                c.setLineWidth(max(0.01, args.weight * size * 0.018 * (1 + a * u(-0.42, 0.42))))
+                weight = args.weight * size * 0.018 * (1 + a * u(-0.42, 0.42))
+                c.setLineWidth(max(0.01, weight))
                 c.setLineJoin(1)
+                if args.strokes and ch in "，。；：！？、":
+                    mag *= .72
                 c.setFont(face, mag)
                 left = -pdfmetrics.stringWidth(ch, face, mag) / 2
-                if not grid and ch in "，。、；：":
-                    left = -0.24 * mag
-                c.drawString(left, 0, ch, mode=2 if args.weight else 0)
+                if not grid and ch in "，。、；：！？":
+                    if args.classic:
+                        if ch not in "！？":
+                            left = -0.24 * mag
+                    else:
+                        # Some faces use centered glyphs and others use a left bearing.
+                        left = -punctuation_center(face, ch) * mag
+                if not pen or not pen.draw(c, face, ch, left, mag, rgb, weight, phase, j, grid):
+                    c.drawString(left, 0, ch, mode=2 if args.weight else 0)
                 c.restoreState()
                 x += step
         c.showPage()
@@ -320,6 +380,13 @@ def parse(argv=None):
     p.add_argument("--offline", action="store_true", help="Forbid all font downloads")
     p.add_argument("--prefetch", action="store_true", help="Cache all four fonts and exit")
     p.add_argument("--mess", type=float, default=55, help="Handwriting irregularity, 0 to 100")
+    p.add_argument("--strokes", action="store_true", help="Draw ordered Hanzi pen trajectories")
+    p.add_argument("--join", type=float, help="Link nearby strokes 0..100 (implies --strokes)")
+    p.add_argument("--dry", type=float, help="Directional dry brush 0..100 (implies --strokes)")
+    p.add_argument("--trace-file", type=Path, help="Local JSON traces instead of standard data")
+    p.add_argument("--classic", action="store_true", help="Use original outlines and line breaks")
+    p.add_argument("--variation", type=float, help="Hanzi contour variation 0..100 (default: mess)")
+    p.add_argument("--pressure", type=float, help="Pen weight and tone changes 0..100 (default: mess)")
     p.add_argument("--seed", type=int, default=2981)
     p.add_argument("--page", choices=PAGES, default="A4")
     p.add_argument("--paper", choices=["plain", "ruled", "grid", "dots"], default="ruled")
@@ -337,8 +404,28 @@ def parse(argv=None):
     p.add_argument("--dpi", type=int, default=300, help="Print pass and preview resolution")
     p.add_argument("--preview", type=Path, help="Directory for one PNG per page")
     a = p.parse_args(argv)
+    if a.trace_file or a.join is not None or a.dry is not None:
+        a.strokes = True
+    if a.strokes and a.classic:
+        p.error("--classic conflicts with stroke options")
+    if a.join is None:
+        a.join = dict(neat=0, casual=28, running=45, cursive=70)[a.style] if a.strokes else 0
+    if a.dry is None:
+        a.dry = 24 if a.strokes else 0
+    if a.classic and (a.variation or a.pressure):
+        p.error("--classic conflicts with nonzero --variation or --pressure")
+    if a.classic:
+        a.variation = a.pressure = 0
+    if a.variation is None:
+        a.variation = a.mess
+    if a.pressure is None:
+        a.pressure = a.mess
     for k, lo, hi in [
         ("mess", 0, 100),
+        ("variation", 0, 100),
+        ("pressure", 0, 100),
+        ("dry", 0, 100),
+        ("join", 0, 100),
         ("weight", 0, 1),
         ("intensity", 0, 100),
         ("size", 8, 48),
@@ -364,6 +451,9 @@ def parse(argv=None):
 def main(argv=None):
     args = parse(argv)
     if args.prefetch:
+        if args.strokes and not args.trace_file:
+            from trajectory import archive
+            print(archive(args.cache, args.offline))
         for style in FONTS:
             print(font_path(style, args.cache, args.offline))
         return
@@ -382,7 +472,8 @@ def main(argv=None):
         os.replace(out, args.output)
     print(
         f"{args.output}: {len(pages)} page(s), {params[3]:g} pt, "
-        f"{args.style if not args.font else args.font.name}, mess={args.mess:g}, seed={args.seed}"
+        f"{args.style if not args.font else args.font.name}, mess={args.mess:g}, "
+        f"variation={args.variation:g}, pressure={args.pressure:g}, seed={args.seed}"
     )
 
 

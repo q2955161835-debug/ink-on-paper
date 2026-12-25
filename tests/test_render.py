@@ -1,5 +1,6 @@
-"""Run with python -m unittest discover -s tests after --prefetch."""
+"""Run with python -m unittest discover -s tests after --prefetch --strokes."""
 
+import ast
 import os
 import subprocess
 import sys
@@ -111,6 +112,55 @@ class Example(unittest.TestCase):
                 with pdf.PdfDocument(self.out) as doc:
                     self.assertEqual(len(doc), 1)
                     self.assertAlmostEqual(doc[0].get_width(), 419.53, delta=0.5)
+
+    def run_strokes(self, text, *args):
+        result = self.run_note(text, "--strokes", *args)
+        line = next(s for s in result.stdout.decode().splitlines() if s.startswith("Trajectories: "))
+        return ast.literal_eval(line.split(": ", 1)[1])
+
+    def test_stroke_order_and_repeatability(self):
+        text = "江雪，江雪。"
+        args = ("--join", "0", "--dry", "0")
+        stats = self.run_strokes(text, *args)
+        self.assertEqual(stats["characters"], 4)
+        self.assertEqual(stats["strokes"], 34)
+        self.assertEqual(stats["links"] + stats["across"] + stats["dry"], 0)
+        first = self.out.read_bytes()
+        self.run_strokes(text, *args)
+        self.assertEqual(self.out.read_bytes(), first)
+
+    def test_grid_joins_and_dry_brush(self):
+        stats = self.run_strokes("千山鸟飞绝，万径人踪灭。", "--paper", "grid",
+                                 "--join", "100", "--dry", "100")
+        self.assertEqual(stats["across"], 0)
+        self.assertGreater(stats["links"], 0)
+        self.assertGreater(stats["dry"], 0)
+
+    def test_stroke_boundaries(self):
+        stats = self.run_strokes("江，雪。江 雪。江\n雪。" * 3, "--join", "100")
+        self.assertEqual(stats["across"], 0)
+
+    def test_local_samples(self):
+        trace = self.root / "samples.json"
+        trace.write_text('{"一":[[[0.1,0.5,0.3],[0.9,0.5,0.7]]]}', encoding="utf-8")
+        stats = self.run_strokes("一二", "--trace-file", str(trace))
+        self.assertEqual(stats["characters"], 1)
+        self.assertEqual(stats["strokes"], 1)
+        with pdf.PdfDocument(self.out) as doc:
+            page = doc[0]
+            chars = page.get_textpage().get_text_bounded()
+            self.assertIn("一", chars)
+            self.assertIn("二", chars)
+        first = self.out.read_bytes()
+        trace.write_text('{"一":[[[0,0],[2,1]]]}', encoding="utf-8")
+        self.run_note("一", "--trace-file", str(trace), ok=False)
+        self.assertEqual(first, self.out.read_bytes())
+
+    def test_classic_and_option_bounds(self):
+        self.run_note("旧版", "--classic")
+        for option in ("--variation", "--pressure", "--join", "--dry"):
+            self.run_note("测试", option, "101", ok=False)
+            self.run_note("测试", option, "50", "--classic", ok=False)
 
 
 if __name__ == "__main__":
